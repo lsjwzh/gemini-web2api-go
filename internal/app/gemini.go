@@ -403,14 +403,19 @@ type RateLimitError struct {
 	Bound bool
 }
 
+const localRateLimitHint = "本机 gemini-web2api 为降低 Google 账号风控主动限流，并非上游服务故障；请等待时间窗口恢复，或在配置中调高 per_ip_concurrent/per_ip_rpm/per_ip_rph（或增加出口代理）"
+
 func (e *RateLimitError) Error() string {
 	if e.Bound {
+		if e.Reason == "concurrent" || e.Reason == "rpm" || e.Reason == "rph" {
+			return fmt.Sprintf("account's bound proxy #%d unavailable (%s limit reached) and strict_proxy_binding is on — %s", e.ProxyID, e.Reason, localRateLimitHint)
+		}
 		return fmt.Sprintf("account's bound proxy #%d unavailable (%s) and strict_proxy_binding is on", e.ProxyID, e.Reason)
 	}
 	if e.ProxyID == 0 {
-		return "direct IP slot full: " + e.Reason + " limit reached (configure proxies to scale)"
+		return "direct IP slot full: " + e.Reason + " limit reached — " + localRateLimitHint
 	}
-	return "all proxy slots full: " + e.Reason + " limit reached"
+	return "all proxy slots full: " + e.Reason + " limit reached — " + localRateLimitHint
 }
 
 // acquireSlot 选一个有容量的 slot 给本次请求用。
