@@ -59,14 +59,30 @@ func messagesToPrompt(messages []map[string]interface{}, tools []map[string]inte
 // explicitly so the model does not mistake the shortened history for a complete
 // transcript. A single oversized message is left untouched and is handled by
 // the existing attachment/length checks.
-const autoCompactPromptBytes = 600000
+const defaultAutoCompactPromptBytes = 600000
+
+func autoCompactPromptLimit() int {
+	// Stay below the configured attachment threshold. Context-file conversion
+	// is the failure mode this guard is meant to avoid, especially when the
+	// request also contains an image.
+	budget := inlinePromptBudget(rtCfg().MaxPromptBytes)
+	limit := budget - 8192
+	if limit <= 0 {
+		limit = budget
+	}
+	if limit > defaultAutoCompactPromptBytes {
+		return defaultAutoCompactPromptBytes
+	}
+	return limit
+}
 
 const compactedHistoryNotice = "[System notice]: Earlier conversation turns were omitted because the context exceeded the safe request size. " +
 	"Use the system instructions and the recent turns below, and ask the user to restate any missing detail."
 
 func autoCompactMessages(messages []map[string]interface{}, tools []map[string]interface{},
 	toolChoice interface{}) []map[string]interface{} {
-	if len(messages) < 2 || len(buildPrompt(messages, tools, toolChoice)) <= autoCompactPromptBytes {
+	limit := autoCompactPromptLimit()
+	if len(messages) < 2 || len(buildPrompt(messages, tools, toolChoice)) <= limit {
 		return messages
 	}
 
@@ -93,9 +109,9 @@ func autoCompactMessages(messages []map[string]interface{}, tools []map[string]i
 		candidate = append(candidate, system...)
 		candidate = append(candidate, map[string]interface{}{"role": "system", "content": compactedHistoryNotice})
 		candidate = append(candidate, turns[start:]...)
-		if len(buildPrompt(candidate, tools, toolChoice)) <= autoCompactPromptBytes {
+		if len(buildPrompt(candidate, tools, toolChoice)) <= limit {
 			logf("[context] 自动压缩历史：%d 条消息保留最近 %d 条，prompt %d 字节降到安全水位 %d",
-				len(messages), len(turns)-start, len(buildPrompt(candidate, tools, toolChoice)), autoCompactPromptBytes)
+				len(messages), len(turns)-start, len(buildPrompt(candidate, tools, toolChoice)), limit)
 			return candidate
 		}
 	}

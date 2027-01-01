@@ -31,14 +31,14 @@ func TestAutoCompactMessagesKeepsSystemAndRecentHistory(t *testing.T) {
 	if !strings.Contains(buildPrompt(compacted, nil, nil), compactedHistoryNotice) {
 		t.Fatal("compaction notice missing")
 	}
-	if got := len(buildPrompt(compacted, nil, nil)); got > autoCompactPromptBytes {
+	if got := len(buildPrompt(compacted, nil, nil)); got > autoCompactPromptLimit() {
 		t.Fatalf("compacted prompt still exceeds safe size: %d", got)
 	}
 }
 
 func TestAutoCompactMessagesLeavesSingleOversizedMessage(t *testing.T) {
 	messages := []map[string]interface{}{
-		{"role": "user", "content": strings.Repeat("z", autoCompactPromptBytes+1)},
+		{"role": "user", "content": strings.Repeat("z", defaultAutoCompactPromptBytes+1)},
 	}
 	if got := autoCompactMessages(messages, nil, nil); len(got) != 1 || getStr(got[0], "content") != getStr(messages[0], "content") {
 		t.Fatal("single oversized message should be handled by existing length checks")
