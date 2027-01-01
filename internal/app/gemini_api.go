@@ -518,6 +518,7 @@ func prepareGemini(w http.ResponseWriter, r *http.Request, model string) (*gemin
 		writeGeminiError(w, 400, err.Error())
 		return nil, false
 	}
+	messages = autoCompactMessages(messages, tools, toolChoice)
 	images, err := collectImages(messages, "")
 	if err != nil {
 		writeGeminiError(w, 400, err.Error())

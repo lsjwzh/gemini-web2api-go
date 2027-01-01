@@ -53,6 +53,55 @@ func messagesToPrompt(messages []map[string]interface{}, tools []map[string]inte
 	return buildPrompt(messages, tools, toolChoice), latestUserMessage(messages)
 }
 
+// autoCompactMessages keeps the system instructions and the newest complete
+// suffix of a conversation when the rendered prompt grows beyond the size at
+// which Gemini Web starts returning an empty response. Older turns are omitted
+// explicitly so the model does not mistake the shortened history for a complete
+// transcript. A single oversized message is left untouched and is handled by
+// the existing attachment/length checks.
+const autoCompactPromptBytes = 600000
+
+const compactedHistoryNotice = "[System notice]: Earlier conversation turns were omitted because the context exceeded the safe request size. " +
+	"Use the system instructions and the recent turns below, and ask the user to restate any missing detail."
+
+func autoCompactMessages(messages []map[string]interface{}, tools []map[string]interface{},
+	toolChoice interface{}) []map[string]interface{} {
+	if len(messages) < 2 || len(buildPrompt(messages, tools, toolChoice)) <= autoCompactPromptBytes {
+		return messages
+	}
+
+	var system, turns []map[string]interface{}
+	for _, msg := range messages {
+		if getStr(msg, "role") == "system" {
+			system = append(system, msg)
+		} else {
+			turns = append(turns, msg)
+		}
+	}
+	if len(turns) < 2 {
+		return messages
+	}
+
+	for start := 0; start < len(turns)-1; start++ {
+		// Never begin in the middle of an assistant/tool exchange. Keeping a
+		// user boundary avoids orphaned tool results and preserves the recent
+		// turn as a coherent unit.
+		if start > 0 && getStr(turns[start], "role") != "user" {
+			continue
+		}
+		candidate := make([]map[string]interface{}, 0, len(system)+len(turns)-start+1)
+		candidate = append(candidate, system...)
+		candidate = append(candidate, map[string]interface{}{"role": "system", "content": compactedHistoryNotice})
+		candidate = append(candidate, turns[start:]...)
+		if len(buildPrompt(candidate, tools, toolChoice)) <= autoCompactPromptBytes {
+			logf("[context] 自动压缩历史：%d 条消息保留最近 %d 条，prompt %d 字节降到安全水位 %d",
+				len(messages), len(turns)-start, len(buildPrompt(candidate, tools, toolChoice)), autoCompactPromptBytes)
+			return candidate
+		}
+	}
+	return messages
+}
+
 // latestUserMessage 取最后一条 user 消息的正文，没有则返回空串。
 func latestUserMessage(messages []map[string]interface{}) string {
 	for i := len(messages) - 1; i >= 0; i-- {

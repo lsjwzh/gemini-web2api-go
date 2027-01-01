@@ -301,6 +301,8 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	messages = autoCompactMessages(messages, tools, req["tool_choice"])
+
 	// 图片先解出来带着，真正上传要等挑完账号和出口（见 streamGenerate）。
 	images, err := collectImages(messages, "")
 	if err != nil {
@@ -547,6 +549,8 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 			"message": err.Error(), "type": "invalid_request_error"}})
 		return
 	}
+
+	messages = autoCompactMessages(messages, tools, req["tool_choice"])
 
 	images, err := collectImages(messages, "")
 	if err != nil {
